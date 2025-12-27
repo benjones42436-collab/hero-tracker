@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Hero Quest: Boss Edition</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+        body { background-color: #0f172a; color: white; font-family: sans-serif; padding-bottom: 140px; overflow-x: hidden; }
+        .rpg-font { font-family: 'Press Start 2P', cursive; }
+        .pixel-border { border: 4px solid #334155; border-style: outset; box-shadow: 4px 4px 0px #000; }
+        .boss-border { border: 4px solid #ef4444; border-style: outset; box-shadow: 0 0 15px rgba(239, 68, 68, 0.4); }
+        .tab-active { color: #60a5fa; border-top: 4px solid #60a5fa; background: #1e293b; }
+        
+        .mastery-wrapper { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+        .month-box { background: #1e293b; padding: 4px; border-radius: 4px; }
+        .month-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+        .day-sq { aspect-ratio: 1/1; border-radius: 1px; width: 100%; }
+        
+        .status-none { background: #7f1d1d; } 
+        .status-partial { background: #ea580c; } 
+        .status-full { background: #16a34a; } 
+        .status-future { background: #334155; }
+        .hidden { display: none !important; }
+
+        @keyframes shake { 0% { transform: translate(1px, 1px); } 20% { transform: translate(-3px, 0px); } 40% { transform: translate(3px, 2px); } 100% { transform: translate(1px, -1px); } }
+        .boss-shake { animation: shake 0.5s infinite; }
+
+        #victory-overlay {
+            position: fixed; inset: 0; background: rgba(15, 23, 42, 0.95);
+            display: none; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 1000; text-align: center; padding: 20px;
+        }
+        .text-glow { text-shadow: 0 0 10px #ef4444, 0 0 20px #ef4444; }
+    </style>
+</head>
+<body class="p-4 flex flex-col items-center">
+
+    <div class="w-full max-w-md bg-slate-800 p-4 rounded-lg pixel-border mb-4 sticky top-0 z-50">
+        <div class="flex justify-between items-center mb-2">
+            <div>
+                <span class="rpg-font text-[10px] text-yellow-400">LVL <span id="level">1</span></span>
+                <span id="streak-display" class="ml-3 text-[10px] text-orange-500">🔥 0</span>
+            </div>
+            <span id="xp-display" class="text-[8px] rpg-font">0/100 XP</span>
+        </div>
+        <div class="w-full bg-gray-900 h-3 border-2 border-slate-700">
+            <div id="xp-bar" class="bg-blue-500 h-full transition-all" style="width: 0%"></div>
+        </div>
+    </div>
+
+    <main class="w-full max-w-md space-y-4 pb-20">
+        <div id="tab-dailies" class="tab-content">
+            <div id="sunday-boss-container" class="hidden mb-6">
+                <div class="bg-slate-900 boss-border p-4 rounded-lg relative overflow-hidden">
+                    <div class="flex justify-between items-center mb-2">
+                        <p class="rpg-font text-[10px] text-red-500 boss-shake text-glow">SUNDAY RESET BOSS</p>
+                        <p id="boss-hp-text" class="text-[8px] rpg-font text-white">HP: 100%</p>
+                    </div>
+                    <div class="w-full bg-gray-800 h-4 border-2 border-red-900 mb-4">
+                        <div id="boss-hp-bar" class="bg-red-600 h-full transition-all" style="width: 100%"></div>
+                    </div>
+                    <div id="boss-tasks" class="space-y-2"></div>
+                </div>
+            </div>
+
+            <div id="daily-check-in" class="bg-slate-800 p-4 rounded-lg pixel-border mb-6">
+                <p class="rpg-font text-[8px] text-orange-400 mb-3 uppercase text-center">Daily Ritual</p>
+                <div class="flex gap-2 mb-3">
+                    <input id="log-weight" type="number" step="0.1" placeholder="Kg" class="w-1/2 bg-slate-900 p-2 rounded text-white text-sm outline-none border-none">
+                    <input id="log-rating" type="number" placeholder="Mood" class="w-1/2 bg-slate-900 p-2 rounded text-white text-sm outline-none border-none">
+                </div>
+                <button onclick="logDailyStats()" class="w-full bg-orange-600 py-2 rounded rpg-font text-[8px]">LOG ENTRY (+50XP)</button>
+            </div>
+            <div id="quest-list" class="space-y-3"></div>
+        </div>
+
+        <div id="tab-goals" class="tab-content hidden">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="rpg-font text-[10px] text-purple-400 uppercase">Epic Goals</h2>
+                <button onclick="toggleModal('goal-modal', true)" class="bg-purple-600 px-3 py-1 rounded">+</button>
+            </div>
+            <div id="goal-list" class="space-y-3"></div>
+        </div>
+
+        <div id="tab-character" class="tab-content hidden space-y-6">
+            <div class="bg-slate-800 p-3 rounded pixel-border">
+                <p class="rpg-font text-[8px] text-green-400 mb-4 uppercase text-center">Annual Mastery</p>
+                <div id="mastery-container" class="mastery-wrapper"></div>
+            </div>
+            <div class="bg-slate-800 p-4 rounded pixel-border"><canvas id="growthChart"></canvas></div>
+            <div class="bg-slate-800 p-4 rounded pixel-border">
+                <p class="rpg-font text-[8px] text-orange-400 mb-2 uppercase text-center">Progress Trends</p>
+                <canvas id="weightChart" class="mb-4"></canvas>
+                <canvas id="moodChart"></canvas>
+            </div>
+            <div class="bg-slate-800 p-4 rounded pixel-border">
+                <p class="rpg-font text-[8px] text-yellow-400 mb-4 uppercase">Hall of Fame</p>
+                <div id="history-log-list" class="space-y-3 text-[10px]"></div>
+            </div>
+        </div>
+
+        <div id="tab-settings" class="tab-content hidden space-y-6">
+            <div class="bg-slate-800 p-4 rounded pixel-border">
+                <p class="rpg-font text-[8px] text-red-500 mb-4 uppercase">Sunday Boss Tasks</p>
+                <div class="flex gap-2 mb-2">
+                    <input id="new-boss-task" type="text" placeholder="Add Reset Task..." class="flex-1 bg-slate-900 p-2 rounded text-sm text-white outline-none">
+                    <button onclick="addBossTask()" class="bg-red-600 px-4 rounded text-xs font-bold">+</button>
+                </div>
+                <div id="settings-boss-list" class="space-y-2 mb-4"></div>
+            </div>
+
+            <div class="bg-slate-800 p-4 rounded pixel-border">
+                <p class="rpg-font text-[8px] text-blue-400 mb-4 uppercase">New Recurring Daily</p>
+                <input id="new-daily-name" type="text" placeholder="Task Name..." class="w-full bg-slate-900 p-2 mb-2 rounded text-sm text-white">
+                <div class="flex gap-2 mb-4">
+                    <select id="new-daily-cat" class="w-2/3 bg-slate-900 p-2 rounded text-sm text-white border-none">
+                        <option value="Personal">Personal</option><option value="Work">Work</option><option value="Creative">Creative</option>
+                    </select>
+                    <input id="new-daily-xp" type="number" placeholder="XP" class="w-1/3 bg-slate-900 p-2 rounded text-sm text-white outline-none">
+                </div>
+                <button onclick="saveNewDaily()" class="w-full bg-blue-600 py-2 rounded rpg-font text-[8px]">ADD RECURRING QUEST</button>
+                <div id="settings-daily-list" class="mt-4 space-y-2"></div>
+            </div>
+            
+            <div class="bg-slate-800 p-4 rounded pixel-border">
+                <p class="rpg-font text-[8px] text-yellow-400 mb-4 uppercase">Data Management</p>
+                <button onclick="toggleTestMode()" class="w-full bg-slate-600 py-2 rounded rpg-font text-[7px] mb-2 uppercase">Test Sunday Boss</button>
+                <button onclick="exportData()" class="w-full bg-slate-700 py-2 rounded rpg-font text-[7px] mb-2 uppercase">Copy Backup</button>
+                <button onclick="clearAllData()" class="w-full bg-red-900/40 py-2 rounded rpg-font text-[7px] text-red-500 uppercase">Wipe All Data</button>
+            </div>
+        </div>
+    </main>
+
+    <div id="victory-overlay" onclick="closeVictory()">
+        <p class="rpg-font text-red-500 text-xl mb-4 text-glow boss-shake">BOSS DEFEATED</p>
+        <p class="rpg-font text-yellow-400 text-[10px] mb-8 uppercase">Sunday Reset Complete</p>
+        <div class="pixel-border bg-slate-800 p-6 max-w-xs">
+            <p class="rpg-font text-white text-[8px] mb-4">+500 XP AWARDED</p>
+            <p class="rpg-font text-green-400 text-[8px]">LEVEL UP PROGRESSING...</p>
+        </div>
+        <p class="mt-10 text-gray-500 text-[8px] rpg-font">TAP TO DISMISS</p>
+    </div>
+
+    <nav class="fixed bottom-0 left-0 right-0 bg-slate-900 border-t-4 border-slate-800 flex justify-around z-[100] h-20">
+        <button onclick="switchTab('dailies')" class="nav-btn flex-1 py-2 text-[7px] rpg-font tab-active" id="nav-dailies">QUESTS</button>
+        <button onclick="switchTab('goals')" class="nav-btn flex-1 py-2 text-[7px] rpg-font text-gray-500" id="nav-goals">GOALS</button>
+        <button onclick="switchTab('character')" class="nav-btn flex-1 py-2 text-[7px] rpg-font text-gray-500" id="nav-character">HERO</button>
+        <button onclick="switchTab('settings')" class="nav-btn flex-1 py-2 text-[7px] rpg-font text-gray-500" id="nav-settings">⚙️</button>
+    </nav>
+
+    <div id="goal-modal" class="hidden fixed inset-0 bg-black/90 z-[200] flex items-center justify-center p-4">
+        <div class="bg-slate-800 p-6 pixel-border w-full max-w-sm">
+            <p class="rpg-font text-[8px] mb-4 uppercase">New Epic Goal</p>
+            <input id="g-name" type="text" placeholder="Goal Name..." class="w-full p-2 mb-2 bg-slate-900 rounded text-white outline-none">
+            <select id="g-cat" class="w-full p-2 mb-2 bg-slate-900 rounded text-white outline-none">
+                <option value="Personal">Personal</option><option value="Work">Work</option><option value="Creative">Creative</option>
+            </select>
+            <input id="g-xp" type="number" placeholder="XP" class="w-full p-2 mb-4 bg-slate-900 rounded text-white outline-none">
+            <div class="flex gap-2">
+                <button onclick="toggleModal('goal-modal', false)" class="flex-1 bg-slate-600 p-2 text-[8px] rpg-font">CANCEL</button>
+                <button onclick="addNewGoal()" class="flex-1 bg-purple-600 p-2 text-[8px] rpg-font">CREATE</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const STORAGE_KEY = 'heroQuest_vBoss_Final';
+        let isTestMode = false;
+        let state = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {
+            xp: 0, level: 1, xpToNextLevel: 100, streak: 0, stats: {Personal:10, Work:10, Creative:10},
+            epicGoals: [], customDailies: [], bossTasks: [],
+            history: {}, 
+            logData: { weight: [], mood: [], labels: [] },
+            epicHistory: [],
+            completedToday: [], bossTasksDone: [], lastCheckInDate: null
+        };
+
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+        function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-content').forEach(t => t.classList.add('hidden'));
+            document.querySelectorAll('.nav-btn').forEach(b => { b.classList.remove('tab-active', 'text-gray-500'); b.classList.add('text-gray-500'); });
+            document.getElementById('tab-' + tabId).classList.remove('hidden');
+            document.getElementById('nav-' + tabId).classList.add('tab-active');
+            window.scrollTo(0,0);
+            if(tabId === 'character') { renderMasteryGrid(); initCharts(); renderEpicHistory(); }
+            if(tabId === 'settings') renderSettings();
+            if(tabId === 'dailies') renderQuests();
+            if(tabId === 'goals') renderEpicGoals();
+        }
+
+        function playVictorySound() {
+            const notes = [523.25, 659.25, 783.99, 1046.50]; 
+            notes.forEach((freq, i) => {
+                setTimeout(() => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'square';
+                    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                    gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.5);
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start();
+                    osc.stop(audioCtx.currentTime + 0.5);
+                }, i * 150);
+            });
+        }
+
+        function triggerVictory() {
+            playVictorySound();
+            document.getElementById('victory-overlay').style.display = 'flex';
+            addXP(500, 'Work');
+            state.epicHistory.unshift({ 
+                name: "Sunday Reset Boss Defeated", 
+                cat: "Epic", 
+                xp: 500, 
+                date: new Date().toLocaleDateString() 
+            });
+            save();
+        }
+
+        function closeVictory() { document.getElementById('victory-overlay').style.display = 'none'; }
+
+        function renderQuests() {
+            const today = new Date();
+            const dateStr = today.toISOString().split('T')[0];
+            const isSunday = today.getDay() === 0 || isTestMode;
+
+            if(state.lastCheckInDate !== dateStr && !isTestMode) { 
+                state.completedToday = []; 
+                state.bossTasksDone = []; 
+                state.lastCheckInDate = dateStr; 
+                save(); 
+            }
+
+            const bossContainer = document.getElementById('sunday-boss-container');
+            if(isSunday && state.bossTasks.length > 0) {
+                bossContainer.classList.remove('hidden');
+                renderBoss();
+            } else { bossContainer.classList.add('hidden'); }
+
+            document.getElementById('quest-list').innerHTML = state.customDailies.map((q, i) => {
+                if(state.completedToday.includes(i)) return '';
+                return `<div class="bg-slate-800 p-4 pixel-border flex justify-between items-center border-l-4 border-green-500"><div><span class="text-xs font-bold block">${q.name}</span><span class="text-[7px] text-green-400 rpg-font uppercase">${q.xp} XP</span></div><button onclick="completeDaily(${i},'${q.cat}', ${q.xp})" class="bg-green-600 px-3 py-1 text-[8px] rpg-font">DONE</button></div>`;
+            }).join('');
+            
+            const box = document.getElementById('daily-check-in');
+            if(state.history[dateStr]?.logged) box.classList.add('hidden'); else box.classList.remove('hidden');
+        }
+
+        function renderBoss() {
+            const taskContainer = document.getElementById('boss-tasks');
+            const total = state.bossTasks.length;
+            const done = state.bossTasksDone.length;
+            const hp = total === 0 ? 0 : Math.round(((total - done) / total) * 100);
+
+            document.getElementById('boss-hp-bar').style.width = hp + "%";
+            document.getElementById('boss-hp-text').innerText = `HP: ${hp}%`;
+
+            if(hp === 0 && total > 0) {
+                taskContainer.innerHTML = `<div class="text-center p-4"><p class="rpg-font text-[10px] text-yellow-400">BOSS DEFEATED!</p></div>`;
+                return;
+            }
+
+            taskContainer.innerHTML = state.bossTasks.map((t, i) => {
+                if(state.bossTasksDone.includes(i)) return '';
+                return `<div class="bg-slate-800/50 p-2 flex justify-between items-center border border-red-900 rounded"><span class="text-[10px]">${t}</span><button onclick="hitBoss(${i})" class="text-red-500 font-bold">⚔️</button></div>`;
+            }).join('');
+        }
+
+        function hitBoss(idx) {
+            state.bossTasksDone.push(idx);
+            save();
+            renderBoss();
+            if(state.bossTasksDone.length === state.bossTasks.length) { triggerVictory(); }
+        }
+
+        function addBossTask() {
+            const val = document.getElementById('new-boss-task').value;
+            if(!val) return;
+            state.bossTasks.push(val);
+            document.getElementById('new-boss-task').value = '';
+            save(); renderSettings();
+        }
+
+        function renderSettings() {
+            renderSettingsDailies();
+            document.getElementById('settings-boss-list').innerHTML = state.bossTasks.map((t, i) => `<div class="flex justify-between items-center bg-slate-900 p-2 rounded text-[10px]"><span>${t}</span><button onclick="state.bossTasks.splice(${i},1); save(); renderSettings()" class="text-red-500 text-xs">✖</button></div>`).join('');
+        }
+
+        function addXP(amount, cat) {
+            state.xp += amount;
+            if(cat) state.stats[cat] += Math.floor(amount/10);
+            while(state.xp >= state.xpToNextLevel) {
+                state.xp -= state.xpToNextLevel;
+                state.level++;
+                state.xpToNextLevel = Math.floor(state.xpToNextLevel * 1.5);
+                alert(`LEVEL UP! LVL ${state.level}`);
+            }
+            updateHUD(); save();
+        }
+
+        function logDailyStats() {
+            const w = document.getElementById('log-weight').value;
+            const m = document.getElementById('log-rating').value;
+            const today = new Date().toISOString().split('T')[0];
+            if(!w || !m) return alert("Fill fields!");
+            state.logData.weight.push(parseFloat(w));
+            state.logData.mood.push(parseInt(m));
+            state.logData.labels.push(new Date().toLocaleDateString(undefined, {weekday: 'short'}));
+            if(state.logData.weight.length > 7) { state.logData.weight.shift(); state.logData.mood.shift(); state.logData.labels.shift(); }
+            if(!state.history[today]) state.history[today] = {logged: true, questsDone: state.completedToday.length, totalQuests: state.customDailies.length};
+            else state.history[today].logged = true;
+            state.streak++; addXP(50, 'Personal'); renderQuests();
+        }
+
+        function completeDaily(idx, cat, xp) {
+            state.completedToday.push(idx);
+            const today = new Date().toISOString().split('T')[0];
+            if(!state.history[today]) state.history[today] = {logged: false, questsDone: 1, totalQuests: state.customDailies.length};
+            else { state.history[today].questsDone = state.completedToday.length; state.history[today].totalQuests = state.customDailies.length; }
+            addXP(parseInt(xp) || 30, cat); renderQuests();
+        }
+
+        function renderMasteryGrid() {
+            const container = document.getElementById('mastery-container');
+            container.innerHTML = '';
+            const months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+            const year = new Date().getFullYear();
+            months.forEach((month, mIdx) => {
+                const monthDiv = document.createElement('div');
+                monthDiv.className = "month-box";
+                monthDiv.innerHTML = `<p class="text-[6px] rpg-font text-center mb-1 text-gray-500">${month}</p>`;
+                const grid = document.createElement('div');
+                grid.className = "month-grid";
+                const daysInMonth = new Date(year, mIdx + 1, 0).getDate();
+                for(let d = 1; d <= 31; d++) {
+                    const sq = document.createElement('div');
+                    sq.className = "day-sq";
+                    if(d <= daysInMonth) {
+                        const dateStr = `${year}-${String(mIdx + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+                        const data = state.history[dateStr];
+                        const isFuture = new Date(dateStr) > new Date();
+                        if(isFuture) sq.classList.add('status-future');
+                        else if(!data) sq.classList.add('status-none');
+                        else if(data.logged && data.questsDone >= data.totalQuests) sq.classList.add('status-full');
+                        else sq.classList.add('status-partial');
+                    } else { sq.style.visibility = "hidden"; }
+                    grid.appendChild(sq);
+                }
+                monthDiv.appendChild(grid);
+                container.appendChild(monthDiv);
+            });
+        }
+
+        let charts = {};
+        function initCharts() {
+            const opts = { plugins: { legend: { display: false } }, scales: { x: { ticks: { display: false } }, y: { ticks: { color: '#94a3b8' } } } };
+            if(charts.growth) charts.growth.destroy();
+            charts.growth = new Chart(document.getElementById('growthChart'), { type: 'radar', data: { labels: ['Pers', 'Work', 'Cre'], datasets: [{ data: [state.stats.Personal, state.stats.Work, state.stats.Creative], borderColor: '#60a5fa', backgroundColor: 'rgba(96,165,250,0.2)' }] }, options: { plugins: { legend: { display: false } }, scales: { r: { grid: { color: '#334155' }, ticks: { display: false }, pointLabels: { color: '#94a3b8', font: { family: "'Press Start 2P'", size: 6 } } } } } });
+            if(charts.weight) charts.weight.destroy();
+            charts.weight = new Chart(document.getElementById('weightChart'), { type: 'line', data: { labels: state.logData.labels, datasets: [{ data: state.logData.weight, borderColor: '#fb923c', tension: 0.3 }] }, options: opts });
+            if(charts.mood) charts.mood.destroy();
+            charts.mood = new Chart(document.getElementById('moodChart'), { type: 'bar', data: { labels: state.logData.labels, datasets: [{ data: state.logData.mood, backgroundColor: '#f472b6' }] }, options: { ...opts, scales: { ...opts.scales, y: { min: 0, max: 10 } } } });
+        }
+
+        function saveNewDaily() {
+            const n = document.getElementById('new-daily-name').value;
+            const x = document.getElementById('new-daily-xp').value || 30;
+            if(!n) return; state.customDailies.push({name: n, cat: document.getElementById('new-daily-cat').value, xp: parseInt(x)});
+            document.getElementById('new-daily-name').value = ''; document.getElementById('new-daily-xp').value = ''; save(); renderSettings();
+        }
+
+        function renderSettingsDailies() {
+            document.getElementById('settings-daily-list').innerHTML = state.customDailies.map((d, i) => `<div class="flex justify-between items-center bg-slate-900 p-2 rounded text-[10px]"><span>${d.name} (${d.xp}xp)</span><button onclick="state.customDailies.splice(${i},1); save(); renderSettings()" class="text-red-500">✖</button></div>`).join('');
+        }
+
+        function addNewGoal() {
+            const n = document.getElementById('g-name').value;
+            const x = parseInt(document.getElementById('g-xp').value);
+            if(!n || !x) return; state.epicGoals.push({name: n, cat: document.getElementById('g-cat').value, xp: x});
+            toggleModal('goal-modal', false); renderEpicGoals(); save();
+        }
+
+        function renderEpicGoals() {
+            document.getElementById('goal-list').innerHTML = state.epicGoals.map((g, i) => `<div class="bg-slate-800 p-4 pixel-border flex justify-between items-center border-l-4 border-purple-500"><div><p class="text-xs font-bold">${g.name}</p><p class="text-[7px] text-purple-400 rpg-font uppercase">${g.xp} XP • ${g.cat}</p></div><button onclick="completeEpicGoal(${i})" class="bg-purple-600 px-3 py-1 text-[8px] rpg-font uppercase">Clear</button></div>`).join('');
+        }
+
+        function completeEpicGoal(idx) {
+            const goal = state.epicGoals[idx];
+            state.epicHistory.unshift({ name: goal.name, cat: goal.cat, xp: goal.xp, date: new Date().toLocaleDateString() });
+            state.epicGoals.splice(idx, 1); addXP(goal.xp, goal.cat); renderEpicGoals();
+        }
+
+        function renderEpicHistory() {
+            document.getElementById('history-log-list').innerHTML = state.epicHistory.map(h => `
+                <div class="border-b border-slate-700 pb-1">
+                    <div class="flex justify-between font-bold"><span>${h.name}</span><span class="text-yellow-400">+${h.xp}XP</span></div>
+                    <div class="text-[7px] text-gray-500 uppercase">${h.date} - ${h.cat}</div>
+                </div>`).join('') || "<p class='text-gray-600 italic'>No entries yet.</p>";
+        }
+
+        function updateHUD() {
+            document.getElementById('level').innerText = state.level;
+            document.getElementById('xp-display').innerText = `${state.xp}/${state.xpToNextLevel} XP`;
+            document.getElementById('xp-bar').style.width = (state.xp/state.xpToNextLevel*100) + "%";
+            document.getElementById('streak-display').innerText = `🔥 ${state.streak}`;
+        }
+        function toggleModal(id, show) { document.getElementById(id).classList.toggle('hidden', !show); }
+        function toggleTestMode() { isTestMode = !isTestMode; alert(isTestMode ? "Test Mode ON: Boss is now visible." : "Test Mode OFF"); renderQuests(); }
+        function exportData() { navigator.clipboard.writeText(JSON.stringify(state)); alert("Backup copied!"); }
+        function clearAllData() { if(confirm("Wipe all?")) { localStorage.clear(); location.reload(); } }
+
+        updateHUD();
+        renderQuests();
+    </script>
+</body>
+</html>
